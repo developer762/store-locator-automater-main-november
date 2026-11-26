@@ -736,8 +736,8 @@
           <img src="logo-casa-mexico.svg" alt="Casa Mexico Logo" style="height: 32px; width: auto; max-width: 65px; object-fit: contain;">
         </div>
         <div class="brand-title">
-          <h1>Casa Mexico Store Locator</h1>
-          <p>November 2026 | Automater Pipeline & Feed Preview</p>
+          <h1>Casa Mexico November Month Store Locator</h1>
+          <p><span id="active-period-label">November 2026</span> | Automater Pipeline & Feed Preview</p>
         </div>
       </div>
       <div class="header-actions">
@@ -897,6 +897,52 @@
       return t.indexOf('november') !== -1 && t.indexOf('2026') !== -1;
     }
 
+    var MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july',
+      'august', 'september', 'october', 'november', 'december'];
+
+    // Returns { year, month (0-11), key } for a tab name like "GA September 2026", or null.
+    function getTabPeriod(tabName) {
+      if (!tabName) return null;
+      var t = String(tabName).toLowerCase();
+      var yearMatch = t.match(/\b(20\d{2})\b/);
+      if (!yearMatch) return null;
+      for (var i = 0; i < MONTH_NAMES.length; i++) {
+        if (new RegExp('\\b' + MONTH_NAMES[i] + '\\b').test(t)) {
+          var year = Number(yearMatch[1]);
+          return { year: year, month: i, key: year * 12 + i };
+        }
+      }
+      return null;
+    }
+
+    function formatPeriod(period) {
+      var name = MONTH_NAMES[period.month];
+      return name.charAt(0).toUpperCase() + name.slice(1) + ' ' + period.year;
+    }
+
+    // Keep November 2026 locations; if the feed has none yet, fall back to the
+    // most recent month that has tabs. If no tab names carry a month, keep everything.
+    function filterToActivePeriod(locations) {
+      var november = locations.filter(function(loc) { return isNovember2026Sheet(loc.tabName); });
+      if (november.length) return { locations: november, label: 'November 2026', fallback: false };
+
+      var latest = null;
+      locations.forEach(function(loc) {
+        var p = getTabPeriod(loc.tabName);
+        if (p && (!latest || p.key > latest.key)) latest = p;
+      });
+      if (!latest) return { locations: locations, label: 'All tabs', fallback: true };
+
+      return {
+        locations: locations.filter(function(loc) {
+          var p = getTabPeriod(loc.tabName);
+          return p && p.key === latest.key;
+        }),
+        label: formatPeriod(latest),
+        fallback: true
+      };
+    }
+
     function logMsg(msg) {
       const panel = document.getElementById('log-panel');
       const time = new Date().toLocaleTimeString();
@@ -997,12 +1043,18 @@
           throw new Error('Unable to retrieve store location data. Please verify your connection or click Force Refresh.');
         }
 
-        // Apply November 2026 filter: only keep locations from matching sheets
+        // Apply November 2026 filter, falling back to the latest month with tabs
         if (data.locations) {
-          data.locations = data.locations.filter(function(loc) {
-            return isNovember2026Sheet(loc.tabName);
-          });
+          var period = filterToActivePeriod(data.locations);
+          data.locations = period.locations;
           data.count = data.locations.length;
+          var periodLabel = document.getElementById('active-period-label');
+          if (periodLabel) {
+            periodLabel.textContent = period.fallback
+              ? period.label + ' (no November 2026 tabs yet)'
+              : period.label;
+          }
+          if (period.fallback) logMsg('No November 2026 tabs in feed; showing ' + period.label + ' instead.');
         }
         globalFeedData = data;
         
